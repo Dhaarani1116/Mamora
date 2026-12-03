@@ -1738,22 +1738,12 @@ export default function MaternalDashboard({ onLogout }) {
 
     if (isOnline) {
       try {
-        const GEMINI_API_KEY = process.env.REACT_APP_GEMINI_KEY || '';
-        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${GEMINI_API_KEY}`;
-        const geminiPayload = {
-          contents: [
-            {
-              role: "user",
-              parts: [{ text: `You are Mamora, a compassionate AI maternal health assistant embedded in MaatruCare, an Indian pregnancy care app.
-${language === 'ta' ? 'IMPORTANT: You MUST respond entirely in Tamil language (தமிழ்). Do not use English.' : language === 'hi' ? 'IMPORTANT: You MUST respond entirely in Hindi language (हिंदी). Do not use English.' : 'Respond in clear, supportive English.'}
-Answer this pregnancy/health query in a warm, clinical, and helpful way for an Indian mother:
-${textToSend}` }]
-            }
-          ]
-        };
-        const response = await axios.post(geminiUrl, geminiPayload);
-        
-        let textReply = response.data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        const response = await axios.post('/api/gemini-chat', {
+          message: textToSend,
+          language: language
+        });
+
+        const textReply = response.data?.message;
         if (!textReply) {
           throw new Error("Failed to parse Gemini response");
         }

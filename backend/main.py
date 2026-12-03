@@ -5,6 +5,13 @@ from typing import Optional, List
 import uvicorn
 from datetime import datetime
 import json
+import os
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).with_name(".env"))
 
 app = FastAPI(
     title="MaatruCare API",
@@ -293,6 +300,69 @@ def chat(message: ChatMessage):
     response = process_chat_message(message.message, message.language)
     return {
         "message": response,
+        "timestamp": datetime.now().isoformat(),
+        "language": message.language
+    }
+
+@app.post("/api/gemini-chat")
+def gemini_chat(message: ChatMessage):
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=503, detail="Gemini is not configured on the backend.")
+
+    language_instruction = {
+        "ta": "IMPORTANT: You MUST respond entirely in Tamil language (தமிழ்). Do not use English.",
+        "hi": "IMPORTANT: You MUST respond entirely in Hindi language (हिंदी). Do not use English."
+    }.get(message.language, "Respond in clear, supportive English.")
+    prompt = (
+        "You are Mamora, a compassionate AI maternal health assistant embedded in "
+        "MaatruCare, an Indian pregnancy care app.\n"
+        f"{language_instruction}\n"
+        "Answer this pregnancy/health query in a warm, clinical, and helpful way for "
+        f"an Indian mother:\n{message.message}"
+    )
+    payload = {
+        "contents": [
+            {
+                "role": "user",
+                "parts": [{"text": prompt}]
+            }
+        ]
+    }
+    request = Request(
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        "gemini-3.5-flash-lite:generateContent",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key
+        },
+        method="POST"
+    )
+
+    try:
+        with urlopen(request, timeout=30) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except HTTPError as error:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Gemini request failed with status {error.code}."
+        ) from error
+    except URLError as error:
+        raise HTTPException(status_code=502, detail="Gemini could not be reached.") from error
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise HTTPException(status_code=502, detail="Gemini returned an invalid response.") from error
+
+    try:
+        answer = result["candidates"][0]["content"]["parts"][0]["text"].strip()
+    except (KeyError, IndexError, TypeError) as error:
+        raise HTTPException(status_code=502, detail="Gemini returned no answer.") from error
+
+    if not answer:
+        raise HTTPException(status_code=502, detail="Gemini returned no answer.")
+
+    return {
+        "message": answer,
         "timestamp": datetime.now().isoformat(),
         "language": message.language
     }
